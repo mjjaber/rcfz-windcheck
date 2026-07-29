@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RC Flight Zone — Wind Check</title>
+<meta name="description" content="Can I fly today? Multi-model wind forecast consensus for RC plane and FPV pilots. Free, no signup.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>✈️</text></svg>">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="brand">
+    <span class="brand-icon">✈</span>
+    <div>
+      <div class="brand-name">RC FLIGHT ZONE</div>
+      <div class="brand-sub">Wind Check — Can I fly today?</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Location -->
+  <section class="location-bar">
+    <div class="search-wrap">
+      <input id="search-input" type="text" placeholder="Search your city or flying field…" autocomplete="off" spellcheck="false">
+      <div id="search-results" class="search-results hidden"></div>
+    </div>
+    <button id="locate-btn" class="btn-locate" title="Use my location">📍 My location</button>
+  </section>
+
+  <!-- Skill level -->
+  <section class="skill-bar">
+    <span class="skill-label">Pilot level:</span>
+    <div class="skill-btns" id="skill-btns">
+      <button data-skill="beginner">Beginner</button>
+      <button data-skill="intermediate" class="active">Intermediate</button>
+      <button data-skill="expert">Expert</button>
+    </div>
+  </section>
+
+  <div id="status" class="status hidden"></div>
+
+  <!-- Forecast -->
+  <section id="forecast" class="hidden">
+    <div class="loc-name" id="loc-name"></div>
+
+    <!-- Hero verdict -->
+    <div id="hero" class="hero">
+      <div class="hero-time" id="hero-time"></div>
+      <div class="hero-verdict" id="hero-verdict"></div>
+      <div class="hero-wind">
+        <div class="hero-speed"><span id="hero-speed">–</span><span class="unit">mph</span></div>
+        <div class="hero-gust">gusting <span id="hero-gust">–</span> mph</div>
+        <div class="hero-dir"><span id="hero-arrow" class="arrow">↑</span> <span id="hero-dirtext"></span></div>
+      </div>
+      <div class="hero-advice" id="hero-advice"></div>
+      <div class="hero-confidence" id="hero-confidence"></div>
+    </div>
+
+    <!-- Day tabs -->
+    <div class="day-tabs" id="day-tabs"></div>
+
+    <!-- Hourly strip -->
+    <div class="hour-strip-wrap">
+      <div class="hour-strip" id="hour-strip"></div>
+    </div>
+
+    <div class="best-window" id="best-window"></div>
+
+    <!-- Per-source breakdown -->
+    <div class="panel">
+      <div class="panel-title">Model consensus for this hour</div>
+      <div id="source-rows" class="source-rows"></div>
+      <div class="consensus-row" id="consensus-row"></div>
+    </div>
+
+    <!-- Accuracy ranking -->
+    <div class="panel">
+      <div class="panel-title">Which model is most accurate right now?</div>
+      <div class="panel-note">Each model's forecast for the current hour is compared against live observed conditions. The closest model gets extra weight in the consensus.</div>
+      <div id="accuracy-rows" class="accuracy-rows"></div>
+    </div>
+
+    <!-- Details -->
+    <div class="details" id="details"></div>
+  </section>
+
+  <section id="welcome" class="welcome">
+    <p>Pick your location above and get an instant <strong>fly / caution / no-fly</strong> verdict for any hour in the next 7 days.</p>
+    <p class="welcome-sub">Wind Check pulls three independent weather models (US&nbsp;GFS, German&nbsp;ICON, European&nbsp;ECMWF — plus the National Weather Service in the US), throws out outliers, and weights the models that agree and that have been accurate today. Gusts included — because gusts are what crash planes.</p>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div>Built by <a href="https://www.facebook.com/RCFlightZone" target="_blank" rel="noopener">RC Flight Zone</a> — RC planes, FPV, builds &amp; reviews</div>
+  <div class="footer-fine">Forecast data: Open-Meteo &amp; NOAA/NWS. Always judge conditions at the field before flying.</div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
