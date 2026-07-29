@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SoCal Field Map — RC Flight Zone Wind Check</title>
+<meta name="description" content="Live wind conditions at RC flying fields across Southern California.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>✈️</text></svg>">
+<style>
+  #map { height: calc(100vh - 170px); min-height: 420px; border-radius: 12px; border: 1px solid var(--border); }
+  .map-legend { display: flex; gap: 16px; margin-top: 10px; font-size: 0.85rem; color: var(--text-dim); flex-wrap: wrap; }
+  .map-legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+  .map-note { margin-top: 6px; font-size: 0.75rem; color: var(--text-dim); }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg-panel2); color: var(--text); }
+  .fp-name { font-weight: 700; }
+  .fp-club { color: var(--text-dim); font-size: 0.8rem; }
+  .fp-wind { margin-top: 6px; font-size: 1rem; }
+  .fp-link { display: inline-block; margin-top: 8px; color: var(--accent); }
+  .back-link { display: inline-block; margin: 14px 0 10px; color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="brand">
+    <span class="brand-icon">✈</span>
+    <div>
+      <div class="brand-name">RC FLIGHT ZONE</div>
+      <div class="brand-sub">SoCal Flying Field Map — live wind at every field</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <a class="back-link" href="index.html">← Back to Wind Check</a>
+  <div id="map"></div>
+  <div class="map-legend">
+    <span><span class="dot" style="background:var(--green)"></span>Good to fly</span>
+    <span><span class="dot" style="background:var(--yellow)"></span>Challenging</span>
+    <span><span class="dot" style="background:var(--red)"></span>Too windy</span>
+    <span><span class="dot" style="background:#666"></span>No data</span>
+  </div>
+  <div class="map-note">Verdicts use sport/intermediate thresholds — open a field's full forecast for your own aircraft and skill settings. Pin locations are approximate for some sites. Missing a field? Tell us in the RC Flight Zone Facebook group.</div>
+</main>
+
+<footer class="site-footer">
+  <div>Built by <a href="https://www.facebook.com/RCFlightZone" target="_blank" rel="noopener">RC Flight Zone</a> — RC planes, FPV, builds &amp; reviews</div>
+  <div class="footer-fine">Map © OpenStreetMap contributors · Wind: Open-Meteo</div>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="fields.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

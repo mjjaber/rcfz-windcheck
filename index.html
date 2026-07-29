@@ -7,6 +7,8 @@
 <meta name="description" content="Can I fly today? Multi-model wind forecast consensus for RC plane and FPV pilots. Free, no signup.">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>✈️</text></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0c1220">
 </head>
 <body>
 
@@ -17,6 +19,7 @@
       <div class="brand-name">RC FLIGHT ZONE</div>
       <div class="brand-sub">Wind Check — Can I fly today?</div>
     </div>
+    <a class="map-link" href="map.html">🗺 SoCal Field Map</a>
   </div>
 </header>
 
@@ -30,21 +33,38 @@
     <button id="locate-btn" class="btn-locate" title="Use my location">📍 My location</button>
   </section>
 
-  <!-- Skill level -->
+  <!-- Saved fields -->
+  <div id="saved-fields" class="saved-fields"></div>
+
+  <!-- Pilot / aircraft settings -->
   <section class="skill-bar">
-    <span class="skill-label">Pilot level:</span>
+    <span class="skill-label">Pilot:</span>
     <div class="skill-btns" id="skill-btns">
       <button data-skill="beginner">Beginner</button>
       <button data-skill="intermediate" class="active">Intermediate</button>
       <button data-skill="expert">Expert</button>
     </div>
+    <span class="skill-label">Aircraft:</span>
+    <select id="aircraft-select" class="aircraft-select">
+      <option value="micro">Micro / light foamie</option>
+      <option value="trainer">Trainer</option>
+      <option value="sport" selected>Sport / warbird</option>
+      <option value="fpv">FPV quad</option>
+      <option value="glider">Glider / sailplane</option>
+    </select>
+    <span class="skill-label">Runway hdg:</span>
+    <input id="runway-input" class="runway-input" type="number" min="0" max="360" placeholder="—" title="Your runway heading in degrees (optional) — enables crosswind readout">°
   </section>
 
   <div id="status" class="status hidden"></div>
 
   <!-- Forecast -->
   <section id="forecast" class="hidden">
-    <div class="loc-name" id="loc-name"></div>
+    <div class="loc-row">
+      <div class="loc-name" id="loc-name"></div>
+      <button id="save-field-btn" class="btn-mini" title="Save this location as one of your fields">☆ Save field</button>
+      <button id="share-btn" class="btn-mini" title="Copy a link to this exact forecast">🔗 Share</button>
+    </div>
 
     <!-- Hero verdict -->
     <div id="hero" class="hero">
@@ -55,7 +75,9 @@
         <div class="hero-gust">gusting <span id="hero-gust">–</span> mph</div>
         <div class="hero-dir"><span id="hero-arrow" class="arrow">↑</span> <span id="hero-dirtext"></span></div>
       </div>
+      <div class="hero-alt" id="hero-alt"></div>
       <div class="hero-advice" id="hero-advice"></div>
+      <div class="hero-flags" id="hero-flags"></div>
       <div class="hero-confidence" id="hero-confidence"></div>
     </div>
 
@@ -63,6 +85,7 @@
     <div class="day-tabs" id="day-tabs"></div>
 
     <!-- Hourly strip -->
+    <div class="sun-line" id="sun-line"></div>
     <div class="hour-strip-wrap">
       <div class="hour-strip" id="hour-strip"></div>
     </div>
@@ -88,14 +111,14 @@
   </section>
 
   <section id="welcome" class="welcome">
-    <p>Pick your location above and get an instant <strong>fly / caution / no-fly</strong> verdict for any hour in the next 7 days.</p>
+    <p>Pick your location above and get an instant <strong>fly / caution / no-fly</strong> verdict for any hour in the next 7 days — or browse the <a href="map.html">SoCal flying-field map</a>.</p>
     <p class="welcome-sub">Wind Check pulls three independent weather models (US&nbsp;GFS, German&nbsp;ICON, European&nbsp;ECMWF — plus the National Weather Service in the US), throws out outliers, and weights the models that agree and that have been accurate today. Gusts included — because gusts are what crash planes.</p>
   </section>
 </main>
 
 <footer class="site-footer">
   <div>Built by <a href="https://www.facebook.com/RCFlightZone" target="_blank" rel="noopener">RC Flight Zone</a> — RC planes, FPV, builds &amp; reviews</div>
-  <div class="footer-fine">Forecast data: Open-Meteo &amp; NOAA/NWS. Always judge conditions at the field before flying.</div>
+  <div class="footer-fine">Forecast data: Open-Meteo, NOAA/NWS &amp; NOAA SWPC. Always judge conditions at the field before flying.</div>
 </footer>
 
 <script src="app.js"></script>

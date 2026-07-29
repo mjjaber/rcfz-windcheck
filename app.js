@@ -1,6 +1,7 @@
 /* RC Flight Zone — Wind Check
  * Pulls 3 independent weather models (GFS, ICON, ECMWF) + NWS in the US,
- * scores them against live observed wind, and produces a weighted consensus. */
+ * scores them against live observed wind, and produces a weighted consensus.
+ * Verdicts fold in gusts, rain, and visibility, tuned to pilot skill + aircraft. */
 
 "use strict";
 
@@ -11,26 +12,39 @@ const MODELS = [
 ];
 const NWS_NAME = "NWS";
 
-// Verdict thresholds (mph, sustained). Gust thresholds are these x1.4.
+// Verdict thresholds (mph, sustained). Gust thresholds are these x1.4,
+// and both scale by the aircraft's wind-tolerance multiplier.
 const SKILLS = {
-  beginner:     { t: [7, 12],  label: "Beginner" },
-  intermediate: { t: [12, 18], label: "Intermediate" },
-  expert:       { t: [18, 25], label: "Expert" },
+  beginner:     { t: [7, 12] },
+  intermediate: { t: [12, 18] },
+  expert:       { t: [18, 25] },
+};
+const AIRCRAFT = {
+  micro:   { mult: 0.6,  label: "micro/foamie" },
+  trainer: { mult: 0.8,  label: "trainer" },
+  sport:   { mult: 1.0,  label: "sport/warbird" },
+  fpv:     { mult: 1.3,  label: "FPV quad" },
+  glider:  { mult: 0.9,  label: "glider" },
 };
 const VERDICTS = [
   { icon: "🟢", title: "Good to fly",              advice: "Calm enough — go get some stick time." },
   { icon: "🟡", title: "Flyable but challenging",  advice: "Doable, but expect a workout. Land into the wind and keep speed up on final." },
-  { icon: "🔴", title: "Don't risk it",            advice: "Too much wind for your setup. Sit this one out — planes are expensive." },
+  { icon: "🔴", title: "Don't risk it",            advice: "Not worth it for your setup. Sit this one out — planes are expensive." },
 ];
 
 const state = {
   loc: null,          // {name, lat, lon}
   skill: "intermediate",
+  aircraft: "sport",
+  runway: null,       // runway heading in degrees, or null
   times: [],          // ISO local hour strings from Open-Meteo
   hours: [],          // per-hour computed data
   sources: [],        // [{name, desc, ok, speeds[], gusts[], accWeight, err}]
   observed: null,     // live observed wind (mph)
-  conditions: null,   // {temp[], precip[], dir[]}
+  conditions: null,   // {temp, precipProb, precip, dir, clouds, vis, alt, altDir, cape}
+  sun: null,          // {rise: [h..], set: [h..]} per day, decimal local hours
+  elevation: 0,       // site elevation, meters
+  kp: null,           // planetary K index
   utcOffsetSec: 0,
   dayIdx: 0,
   hourIdx: 0,
@@ -54,8 +68,9 @@ function modelURL(m, lat, lon) {
 
 function conditionsURL(lat, lon) {
   return `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-    `&hourly=temperature_2m,precipitation_probability,wind_direction_10m` +
-    `&current=wind_speed_10m,wind_gusts_10m,temperature_2m` +
+    `&hourly=temperature_2m,precipitation_probability,precipitation,wind_direction_10m,` +
+    `cloud_cover,visibility,wind_speed_120m,wind_direction_120m,cape` +
+    `&daily=sunrise,sunset&current=wind_speed_10m,wind_gusts_10m,temperature_2m` +
     `&wind_speed_unit=mph&temperature_unit=fahrenheit&timezone=auto&forecast_days=7`;
 }
 
@@ -71,6 +86,12 @@ async function fetchNWS(lat, lon) {
   return byTime;
 }
 
+// NOAA space weather: planetary K index (GPS quality for long-range FPV).
+async function fetchKp() {
+  const rows = await fetchJSON("https://services.swpc.noaa.gov/json/planetary_k_index_1m.json");
+  return rows.length ? rows[rows.length - 1].kp_index : null;
+}
+
 async function loadForecast() {
   const { lat, lon, name } = state.loc;
   showStatus(`Pulling forecasts for ${name}…`);
@@ -81,11 +102,13 @@ async function loadForecast() {
     ...MODELS.map((m) => fetchJSON(modelURL(m, lat, lon))),
     fetchJSON(conditionsURL(lat, lon)),
     fetchNWS(lat, lon),
+    fetchKp(),
   ];
   const results = await Promise.allSettled(jobs);
   const modelRes = results.slice(0, MODELS.length);
   const condRes = results[MODELS.length];
   const nwsRes = results[MODELS.length + 1];
+  const kpRes = results[MODELS.length + 2];
 
   // Reference timeline comes from the first model that succeeded.
   const firstOk = modelRes.find((r) => r.status === "fulfilled");
@@ -120,20 +143,38 @@ async function loadForecast() {
   }
 
   if (condRes.status === "fulfilled") {
-    const h = condRes.value.hourly;
-    state.conditions = { temp: h.temperature_2m, precip: h.precipitation_probability, dir: h.wind_direction_10m };
-    state.observed = condRes.value.current?.wind_speed_10m ?? null;
+    const d = condRes.value;
+    const h = d.hourly;
+    state.conditions = {
+      temp: h.temperature_2m, precipProb: h.precipitation_probability, precip: h.precipitation,
+      dir: h.wind_direction_10m, clouds: h.cloud_cover, vis: h.visibility,
+      alt: h.wind_speed_120m, altDir: h.wind_direction_120m, cape: h.cape,
+    };
+    state.observed = d.current?.wind_speed_10m ?? null;
+    state.elevation = d.elevation ?? 0;
+    state.sun = {
+      rise: d.daily.sunrise.map((s) => +s.slice(11, 13) + +s.slice(14, 16) / 60),
+      set: d.daily.sunset.map((s) => +s.slice(11, 13) + +s.slice(14, 16) / 60),
+      riseStr: d.daily.sunrise.map((s) => s.slice(11, 16)),
+      setStr: d.daily.sunset.map((s) => s.slice(11, 16)),
+    };
   } else {
-    state.conditions = null;
-    state.observed = null;
+    state.conditions = null; state.observed = null; state.sun = null;
   }
+
+  state.kp = kpRes.status === "fulfilled" ? kpRes.value : null;
 
   scoreAccuracy();
   computeHours();
 
   const now = nowIndex();
-  state.dayIdx = Math.floor(now / 24);
-  state.hourIdx = now;
+  const params = new URLSearchParams(location.search);
+  const d = parseInt(params.get("d"), 10), h = parseInt(params.get("h"), 10);
+  if (!isNaN(d) && !isNaN(h) && d >= 0 && d < 7 && h >= 0 && h < 24) {
+    state.dayIdx = d; state.hourIdx = d * 24 + h;
+  } else {
+    state.dayIdx = Math.floor(now / 24); state.hourIdx = now;
+  }
   hideStatus();
   renderAll();
 }
@@ -200,33 +241,54 @@ function computeHours() {
   });
 }
 
+// Weather problems beyond wind for hour i: [{sev: 1|2, text}]
+function weatherFlags(i) {
+  const c = state.conditions;
+  if (!c) return [];
+  const flags = [];
+  const prob = c.precipProb?.[i], mm = c.precip?.[i], vis = c.vis?.[i];
+  if (prob != null && prob >= 75 || mm != null && mm > 1) flags.push({ sev: 2, text: "🌧 Rain likely — electronics say no" });
+  else if (prob != null && prob >= 50) flags.push({ sev: 1, text: "🌦 Rain possible — watch the sky" });
+  if (vis != null && vis < 1600) flags.push({ sev: 2, text: "🌫 Very low visibility" });
+  else if (vis != null && vis < 5000) flags.push({ sev: 1, text: "🌁 Reduced visibility — keep it close" });
+  return flags;
+}
+
 // 0 = green, 1 = yellow, 2 = red. Gusts judged against thresholds x1.4.
-function verdictLevel(speed, gust) {
-  const [a, b] = SKILLS[state.skill].t;
+// Thresholds scale with aircraft wind tolerance; rain/visibility raise the floor.
+function verdictLevel(speed, gust, hourI = null) {
+  const mult = AIRCRAFT[state.aircraft].mult;
+  const [a, b] = SKILLS[state.skill].t.map((t) => t * mult);
   const lvl = (v, lo, hi) => (v < lo ? 0 : v < hi ? 1 : 2);
   let L = lvl(speed, a, b);
   if (gust != null) L = Math.max(L, lvl(gust, a * 1.4, b * 1.4));
+  if (hourI !== null) for (const f of weatherFlags(hourI)) L = Math.max(L, f.sev);
   return L;
 }
 
 function confidenceLabel(h) {
   const n = h.speed.entries.length;
   const spread = h.speed.spread;
-  if (n < 2) return { text: "Single-source data — treat with caution", cls: "" };
-  if (spread <= 3) return { text: `High confidence — ${n} models agree within ${spread.toFixed(1)} mph`, cls: "" };
-  if (spread <= 6) return { text: `Medium confidence — models spread ${spread.toFixed(1)} mph apart`, cls: "" };
-  return { text: `Low confidence — models disagree by ${spread.toFixed(1)} mph. Re-check closer to flight time.`, cls: "" };
+  if (n < 2) return "Single-source data — treat with caution";
+  if (spread <= 3) return `High confidence — ${n} models agree within ${spread.toFixed(1)} mph`;
+  if (spread <= 6) return `Medium confidence — models spread ${spread.toFixed(1)} mph apart`;
+  return `Low confidence — models disagree by ${spread.toFixed(1)} mph. Re-check closer to flight time.`;
 }
 
-// Best contiguous flyable window between 6:00 and 21:00 for a day.
+function isDaylight(dayIdx, hour) {
+  if (!state.sun) return hour >= 6 && hour <= 20;
+  return hour + 0.5 >= state.sun.rise[dayIdx] && hour + 0.5 <= state.sun.set[dayIdx];
+}
+
+// Best contiguous flyable window during daylight for a day.
 function bestWindow(dayIdx) {
   const start = dayIdx * 24, now = nowIndex();
   let best = null, run = null;
-  for (let h = 6; h <= 21; h++) {
+  for (let h = 0; h < 24; h++) {
     const i = start + h;
     const hr = state.hours[i];
-    const usable = hr && hr.speed && i >= now;
-    const green = usable && verdictLevel(hr.speed.value, hr.gust?.value) === 0;
+    const usable = hr?.speed && i >= now && isDaylight(dayIdx, h);
+    const green = usable && verdictLevel(hr.speed.value, hr.gust?.value, i) === 0;
     if (green) {
       if (!run) run = { from: h, to: h, sum: 0, n: 0 };
       run.to = h;
@@ -238,19 +300,39 @@ function bestWindow(dayIdx) {
   return best;
 }
 
+// Density altitude (ft): pressure altitude + 120 ft per °C above ISA.
+function densityAltitude(tempF) {
+  const elevFt = state.elevation * 3.281;
+  const tempC = (tempF - 32) / 1.8;
+  const isaC = 15 - (elevFt / 1000) * 2;
+  return Math.round(elevFt + 120 * (tempC - isaC));
+}
+
 /* ---------------- Rendering ---------------- */
 
 const fmtHour = (h) => { const hr = h % 24; return hr === 0 ? "12 AM" : hr < 12 ? `${hr} AM` : hr === 12 ? "12 PM" : `${hr - 12} PM`; };
 const DIRS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
 const dirText = (deg) => DIRS[Math.round(deg / 22.5) % 16];
+const fmt12 = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
 
 function renderAll() {
   $("forecast").classList.remove("hidden");
   $("loc-name").textContent = `📍 ${state.loc.name}`;
+  updateShareURL();
+  renderSavedFields();
+  renderSaveBtn();
   renderDayTabs();
   renderHourStrip();
   renderHero();
   renderAccuracy();
+}
+
+function updateShareURL() {
+  const p = new URLSearchParams({
+    name: state.loc.name, lat: state.loc.lat, lon: state.loc.lon,
+    d: state.dayIdx, h: state.hourIdx % 24,
+  });
+  history.replaceState(null, "", `${location.pathname}?${p}`);
 }
 
 function renderDayTabs() {
@@ -261,9 +343,10 @@ function renderDayTabs() {
     // Worst verdict across daylight hours colors the tab dot.
     let worst = 0, sum = 0, n = 0;
     for (let h = 8; h <= 20; h++) {
-      const hr = state.hours[d * 24 + h];
+      const i = d * 24 + h;
+      const hr = state.hours[i];
       if (!hr?.speed) continue;
-      worst = Math.max(worst, verdictLevel(hr.speed.value, hr.gust?.value));
+      worst = Math.max(worst, verdictLevel(hr.speed.value, hr.gust?.value, i));
       sum += hr.speed.value; n++;
     }
     const date = new Date(state.times[d * 24] + ":00");
@@ -293,14 +376,19 @@ function renderHourStrip() {
     if (!hr) break;
     const cell = document.createElement("div");
     const has = !!hr.speed;
-    const L = has ? verdictLevel(hr.speed.value, hr.gust?.value) : 0;
-    cell.className = `hour-cell ${has ? "c" + L : ""}${i === state.hourIdx ? " selected" : ""}${i < now ? " past" : ""}`;
-    cell.innerHTML = `<div class="h">${fmtHour(h)}</div>` +
+    const L = has ? verdictLevel(hr.speed.value, hr.gust?.value, i) : 0;
+    const night = !isDaylight(state.dayIdx, h);
+    cell.className = `hour-cell ${has ? "c" + L : ""}${i === state.hourIdx ? " selected" : ""}${i < now ? " past" : ""}${night ? " night" : ""}`;
+    cell.innerHTML = `<div class="h">${night ? "☾ " : ""}${fmtHour(h)}</div>` +
       `<div class="s">${has ? Math.round(hr.speed.value) : "–"}</div>` +
       `<div class="g">${hr.gust ? "g " + Math.round(hr.gust.value) : ""}</div>`;
-    cell.onclick = () => { state.hourIdx = i; renderHourStrip(); renderHero(); };
+    cell.onclick = () => { state.hourIdx = i; updateShareURL(); renderHourStrip(); renderHero(); };
     strip.appendChild(cell);
   }
+
+  $("sun-line").textContent = state.sun
+    ? `☀ Sunrise ${fmt12(state.sun.riseStr[state.dayIdx])} · Sunset ${fmt12(state.sun.setStr[state.dayIdx])}`
+    : "";
 
   const bw = bestWindow(state.dayIdx);
   const el = $("best-window");
@@ -319,23 +407,29 @@ function renderHero() {
   const hero = $("hero");
   if (!hr?.speed) { hero.className = "hero"; return; }
 
+  const i = state.hourIdx;
   const speed = hr.speed.value;
   const gust = hr.gust?.value;
-  const L = verdictLevel(speed, gust);
+  const L = verdictLevel(speed, gust, i);
   const v = VERDICTS[L];
   const date = new Date(hr.time + ":00");
 
   hero.className = `hero v${L}`;
-  $("hero-time").textContent = date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }) + " · " + fmtHour(state.hourIdx % 24);
+  $("hero-time").textContent = date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }) + " · " + fmtHour(i % 24);
   $("hero-verdict").textContent = `${v.icon} ${v.title}`;
   $("hero-speed").textContent = Math.round(speed);
   $("hero-gust").textContent = gust != null ? Math.round(gust) : "–";
   $("hero-advice").textContent = v.advice;
+  $("hero-confidence").textContent = confidenceLabel(hr);
 
-  const conf = confidenceLabel(hr);
-  $("hero-confidence").textContent = conf.text;
+  // Wind at altitude (~400 ft) — where FPV quads and gliders actually fly.
+  const alt = state.conditions?.alt?.[i];
+  $("hero-alt").textContent = alt != null ? `At altitude (~400 ft): ${Math.round(alt)} mph` : "";
 
-  const dir = state.conditions?.dir?.[state.hourIdx];
+  // Rain / visibility flags
+  $("hero-flags").innerHTML = weatherFlags(i).map((f) => `<div>${f.text}</div>`).join("");
+
+  const dir = state.conditions?.dir?.[i];
   if (dir != null) {
     $("hero-arrow").style.transform = `rotate(${dir + 180}deg)`; // arrow points where wind blows TO
     $("hero-dirtext").textContent = `from ${dirText(dir)}`;
@@ -392,20 +486,90 @@ function renderAccuracy() {
 function renderDetails() {
   const i = state.hourIdx;
   const c = state.conditions;
+  const hr = state.hours[i];
   const cards = [];
+
   if (c?.temp?.[i] != null) cards.push(["Temperature", `${Math.round(c.temp[i])}°F`]);
-  if (c?.precip?.[i] != null) cards.push(["Rain chance", `${c.precip[i]}%`]);
+  if (c?.precipProb?.[i] != null) cards.push(["Rain chance", `${c.precipProb[i]}%`]);
+  if (c?.clouds?.[i] != null) cards.push(["Cloud cover", `${c.clouds[i]}%`]);
+  if (c?.vis?.[i] != null) cards.push(["Visibility", `${(c.vis[i] / 1609).toFixed(1)} mi`]);
   if (c?.dir?.[i] != null) cards.push(["Wind from", `${dirText(c.dir[i])} (${Math.round(c.dir[i])}°)`]);
+
+  // Crosswind vs runway heading
+  if (state.runway != null && c?.dir?.[i] != null && hr?.speed) {
+    const delta = ((c.dir[i] - state.runway) * Math.PI) / 180;
+    const cross = Math.abs(hr.speed.value * Math.sin(delta));
+    const head = hr.speed.value * Math.cos(delta);
+    cards.push(["Crosswind", `${cross.toFixed(1)} mph`]);
+    cards.push([head >= 0 ? "Headwind" : "Tailwind", `${Math.abs(head).toFixed(1)} mph`]);
+  }
+
+  // Density altitude — thin-air warning for hot/high days
+  if (c?.temp?.[i] != null) {
+    const da = densityAltitude(c.temp[i]);
+    cards.push(["Density altitude", `${da.toLocaleString()} ft${da > 5000 ? " ⚠ thin air" : ""}`]);
+  }
+
+  // Thermals for glider pilots
+  if (c?.cape?.[i] != null) {
+    const cape = c.cape[i];
+    cards.push(["Thermals", cape > 800 ? "Strong 🌡" : cape > 300 ? "Moderate" : "Weak"]);
+  }
+
+  // GPS quality for long-range FPV
+  if (state.kp != null) {
+    cards.push(["Kp index (GPS)", `${state.kp.toFixed(1)}${state.kp >= 5 ? " ⚠ GPS may degrade" : " · GPS OK"}`]);
+  }
+
   cards.push(["Sources live", `${state.sources.filter((s) => s.ok).length} of ${state.sources.length}`]);
   $("details").innerHTML = cards.map(([l, v]) =>
     `<div class="detail-card"><div class="dlabel">${l}</div><div class="dval">${v}</div></div>`).join("");
 }
 
+/* ---------------- Saved fields ---------------- */
+
+function getSavedFields() {
+  try { return JSON.parse(localStorage.getItem("wc_fields")) ?? []; } catch { return []; }
+}
+
+function renderSavedFields() {
+  const fields = getSavedFields();
+  const wrap = $("saved-fields");
+  wrap.innerHTML = "";
+  for (const f of fields) {
+    const chip = document.createElement("span");
+    chip.className = "field-chip" + (state.loc && f.lat === state.loc.lat && f.lon === state.loc.lon ? " active" : "");
+    chip.innerHTML = `⭐ ${f.name} <b class="chip-x" title="Remove">✕</b>`;
+    chip.onclick = (e) => {
+      if (e.target.classList.contains("chip-x")) {
+        localStorage.setItem("wc_fields", JSON.stringify(getSavedFields().filter((x) => !(x.lat === f.lat && x.lon === f.lon))));
+        renderSavedFields();
+      } else setLocation(f);
+    };
+    wrap.appendChild(chip);
+  }
+}
+
+function renderSaveBtn() {
+  const saved = getSavedFields().some((f) => f.lat === state.loc.lat && f.lon === state.loc.lon);
+  $("save-field-btn").textContent = saved ? "★ Saved" : "☆ Save field";
+}
+
+function toggleSaveField() {
+  let fields = getSavedFields();
+  const isSaved = fields.some((f) => f.lat === state.loc.lat && f.lon === state.loc.lon);
+  if (isSaved) fields = fields.filter((f) => !(f.lat === state.loc.lat && f.lon === state.loc.lon));
+  else fields.push({ name: state.loc.name, lat: state.loc.lat, lon: state.loc.lon });
+  localStorage.setItem("wc_fields", JSON.stringify(fields.slice(0, 8)));
+  renderSavedFields();
+  renderSaveBtn();
+}
+
 /* ---------------- Location ---------------- */
 
 function setLocation(loc) {
-  state.loc = loc;
-  localStorage.setItem("wc_loc", JSON.stringify(loc));
+  state.loc = { name: loc.name, lat: loc.lat, lon: loc.lon };
+  localStorage.setItem("wc_loc", JSON.stringify(state.loc));
   $("search-input").value = "";
   $("search-results").classList.add("hidden");
   loadForecast().catch((e) => showStatus("Something went wrong loading the forecast. Try again.", true, e));
@@ -460,13 +624,26 @@ function showStatus(msg, isErr = false, err = null) {
 }
 function hideStatus() { $("status").classList.add("hidden"); }
 
+async function shareForecast() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $("share-btn").textContent = "✓ Copied!";
+    setTimeout(() => { $("share-btn").textContent = "🔗 Share"; }, 1500);
+  } catch {
+    showStatus(`Share this link: ${location.href}`);
+  }
+}
+
 function init() {
   $("search-input").addEventListener("input", (e) => onSearchInput(e.target.value));
   $("locate-btn").addEventListener("click", useMyLocation);
+  $("save-field-btn").addEventListener("click", toggleSaveField);
+  $("share-btn").addEventListener("click", shareForecast);
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".search-wrap")) $("search-results").classList.add("hidden");
   });
 
+  // Skill
   const savedSkill = localStorage.getItem("wc_skill");
   if (savedSkill && SKILLS[savedSkill]) state.skill = savedSkill;
   const skillBtns = $("skill-btns").querySelectorAll("button");
@@ -480,13 +657,44 @@ function init() {
     };
   });
 
-  const saved = localStorage.getItem("wc_loc");
-  if (saved) {
-    try { state.loc = JSON.parse(saved); } catch { /* ignore */ }
-    if (state.loc?.lat != null) {
-      loadForecast().catch((e) => showStatus("Couldn't load the forecast. Try again.", true, e));
-    }
+  // Aircraft
+  const savedAircraft = localStorage.getItem("wc_aircraft");
+  if (savedAircraft && AIRCRAFT[savedAircraft]) state.aircraft = savedAircraft;
+  const acSel = $("aircraft-select");
+  acSel.value = state.aircraft;
+  acSel.onchange = () => {
+    state.aircraft = acSel.value;
+    localStorage.setItem("wc_aircraft", state.aircraft);
+    if (state.hours.length) renderAll();
+  };
+
+  // Runway heading
+  const savedRunway = localStorage.getItem("wc_runway");
+  if (savedRunway !== null && savedRunway !== "") state.runway = +savedRunway;
+  const rwInput = $("runway-input");
+  if (state.runway != null) rwInput.value = state.runway;
+  rwInput.onchange = () => {
+    const v = rwInput.value.trim();
+    state.runway = v === "" ? null : Math.min(360, Math.max(0, +v));
+    localStorage.setItem("wc_runway", v === "" ? "" : state.runway);
+    if (state.hours.length) renderHero();
+  };
+
+  renderSavedFields();
+
+  // Location: shared link takes priority over the saved one.
+  const params = new URLSearchParams(location.search);
+  const lat = parseFloat(params.get("lat")), lon = parseFloat(params.get("lon"));
+  if (!isNaN(lat) && !isNaN(lon)) {
+    state.loc = { name: params.get("name") || "Shared location", lat, lon };
+  } else {
+    try { state.loc = JSON.parse(localStorage.getItem("wc_loc")); } catch { /* ignore */ }
   }
+  if (state.loc?.lat != null) {
+    loadForecast().catch((e) => showStatus("Couldn't load the forecast. Try again.", true, e));
+  }
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
 init();

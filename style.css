@@ -38,6 +38,38 @@ main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 16px; }
 .brand-icon { font-size: 2rem; color: var(--accent); transform: rotate(-45deg); }
 .brand-name { font-weight: 800; letter-spacing: 3px; font-size: 1.05rem; }
 .brand-sub { color: var(--text-dim); font-size: 0.85rem; }
+.map-link { margin-left: auto; color: var(--accent); text-decoration: none; font-size: 0.85rem; white-space: nowrap; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.map-link:hover { border-color: var(--accent); }
+
+/* Saved field chips */
+.saved-fields { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.field-chip {
+  padding: 6px 10px; border-radius: 16px; background: var(--bg-panel);
+  border: 1px solid var(--border); font-size: 0.8rem; cursor: pointer; user-select: none;
+}
+.field-chip.active { border-color: var(--accent); }
+.field-chip:hover { border-color: var(--accent); }
+.chip-x { margin-left: 4px; color: var(--text-dim); font-weight: 400; }
+.chip-x:hover { color: var(--red); }
+
+.aircraft-select, .runway-input {
+  background: var(--bg-panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 8px; font-size: 0.85rem;
+}
+.runway-input { width: 58px; }
+
+.loc-row { display: flex; align-items: center; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+.loc-row .loc-name { margin-top: 0; }
+.btn-mini {
+  padding: 5px 10px; border-radius: 8px; background: var(--bg-panel); color: var(--text);
+  border: 1px solid var(--border); cursor: pointer; font-size: 0.8rem;
+}
+.btn-mini:hover { border-color: var(--accent); }
+
+.hero-alt { margin-top: 8px; font-size: 0.9rem; color: var(--text-dim); }
+.hero-flags { margin-top: 8px; font-size: 0.9rem; color: var(--yellow); }
+.sun-line { margin-top: 12px; font-size: 0.8rem; color: var(--text-dim); }
+.hour-cell.night { opacity: 0.55; }
 
 /* Location bar */
 .location-bar { display: flex; gap: 8px; margin-top: 16px; }
