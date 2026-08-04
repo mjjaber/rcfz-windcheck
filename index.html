@@ -101,8 +101,8 @@
 
     <!-- Accuracy ranking -->
     <div class="panel">
-      <div class="panel-title">Which model is most accurate right now?</div>
-      <div class="panel-note">Each model's forecast for the current hour is compared against live observed conditions. The closest model gets extra weight in the consensus.</div>
+      <div class="panel-title">Model accuracy at this location</div>
+      <div class="panel-note" id="accuracy-note"></div>
       <div id="accuracy-rows" class="accuracy-rows"></div>
     </div>
 
@@ -112,7 +112,7 @@
 
   <section id="welcome" class="welcome">
     <p>Pick your location above and get an instant <strong>fly / caution / no-fly</strong> verdict for any hour in the next 7 days — or browse the <a href="map.html">SoCal flying-field map</a>.</p>
-    <p class="welcome-sub">Wind Check pulls three independent weather models (US&nbsp;GFS, German&nbsp;ICON, European&nbsp;ECMWF — plus the National Weather Service in the US), throws out outliers, and weights the models that agree and that have been accurate today. Gusts included — because gusts are what crash planes.</p>
+    <p class="welcome-sub">Wind Check pulls <strong>10 independent weather models</strong> (GFS, HRRR, ICON, ECMWF, ECMWF&nbsp;AI, Météo-France, UK&nbsp;Met&nbsp;Office, Canadian&nbsp;GEM, Japan&nbsp;JMA and the US National Weather Service), then does something most weather apps don't: it checks each model against <strong>real measured wind</strong> from the nearest airport over the last two days, subtracts each model's habitual bias at your spot, and trusts the ones that have actually been right. Gusts included — because gusts are what crash planes.</p>
   </section>
 </main>
 

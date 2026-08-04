@@ -1,6 +1,6 @@
 /* Minimal service worker: cache the app shell so the site opens instantly
  * (and offline shows the last UI). API calls always go to the network. */
-const CACHE = "windcheck-v2";
+const CACHE = "windcheck-v3";
 const SHELL = ["./", "./index.html", "./style.css", "./app.js", "./map.html", "./map.js", "./fields.js", "./icon.svg", "./manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

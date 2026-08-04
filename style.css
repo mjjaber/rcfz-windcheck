@@ -184,6 +184,7 @@ main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 16px; }
 .source-row .sval { width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
 .source-row.outlier .sval, .source-row.outlier .sname { color: var(--yellow); }
 .source-row .tag { font-size: 0.7rem; color: var(--yellow); }
+.source-row .tag-adj { font-size: 0.68rem; color: var(--accent); cursor: help; }
 .consensus-row { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-weight: 700; display: flex; justify-content: space-between; font-size: 0.95rem; }
 
 .accuracy-rows { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
